@@ -10,13 +10,13 @@ It has a React client, a FastAPI service, PostgreSQL for durable data, and Redis
 
 ## Screenshots
 
-The dashboard for a new account:
+The dashboard, with sample tasks:
 
-![Dashboard showing zero tasks for a new account](docs/screenshots/dashboard.png)
+![Dashboard with task totals and five recent sample tasks](docs/screenshots/dashboard.png)
 
-The sign-in screen after a failed login:
+The sign-in screen:
 
-![Sign-in form with an invalid email or password message](docs/screenshots/login.png)
+![Sign-in form with email and password fields](docs/screenshots/login.png)
 
 ## Architecture
 
