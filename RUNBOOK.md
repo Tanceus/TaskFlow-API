@@ -1,6 +1,6 @@
 # TaskFlow runbook
 
-How to set up, run, test, and explain this project. Commands below were checked on Windows PowerShell from `d:\5th FAANG\TaskFlow API` unless a line says otherwise.
+How to set up, run, test, and explain this project. Commands below were checked on Windows PowerShell from the project root unless a line says otherwise.
 
 No cloud accounts or third-party API keys are required.
 
@@ -10,17 +10,17 @@ No cloud accounts or third-party API keys are required.
 | --- | --- | --- |
 | Python | 3.13.0 | Backend and tests. The Docker image uses Python 3.12. |
 | Docker Desktop | Docker 29.7.2, Compose v5.3.1 | API, PostgreSQL, and Redis |
-| Node.js | v20.12.2 | Frontend |
+| Node.js | v22.23.2 | Frontend |
 | npm | 10.5.2 | Frontend packages |
 
 PostgreSQL and Redis are started by Compose. You do not install them separately for the normal path.
 
 ## 2. Initial setup
 
-This folder is not a git repository yet. After it is cloned or copied, the project root is the directory that contains `docker-compose.yml`.
+The project root is the directory that contains `docker-compose.yml`.
 
 ```powershell
-cd "d:\5th FAANG\TaskFlow API"
+cd path\to\taskflow-api
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
@@ -53,7 +53,7 @@ Leave that terminal open. `API_PORT=8080` is required on this machine because po
 In a second terminal:
 
 ```powershell
-cd "d:\5th FAANG\TaskFlow API\frontend"
+cd frontend
 npm run dev
 ```
 
@@ -190,7 +190,7 @@ docker compose logs redis
 docker compose exec redis redis-cli ping
 ```
 
-A healthy Redis replies `PONG`. If Redis is down, `/health` stays HTTP 200 with `"redis": "down"` and `"status": "degraded"`. Task lists then read PostgreSQL directly.
+A healthy Redis replies `PONG`. If Redis is down, `/health` stays HTTP 200 with `"redis": "down"` and `"status": "degraded"`. Task lists then read PostgreSQL directly. The API tries Redis again every 30 seconds, so it does not need a restart.
 
 **Something else is already using port 5173**
 
@@ -212,7 +212,7 @@ Get-Content frontend\.env
 
 **Environment variable missing**
 
-Compose does not need a root `.env`. A host-run API reads `.env` via Pydantic settings. Compare your file with `.env.example`. `ENVIRONMENT=production` refuses the placeholder `JWT_SECRET`.
+Compose does not need a root `.env`. A host-run API reads `.env` via Pydantic settings. Compare your file with `.env.example`. `ENVIRONMENT=production` refuses the placeholder `JWT_SECRET`, and unknown `ENVIRONMENT` values are refused too.
 
 **Dependency install problems**
 

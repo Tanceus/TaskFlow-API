@@ -21,7 +21,7 @@ flowchart TD
 
 A request enters a router, passes shared dependencies, and then calls a service. Services own the database transaction and the cache. Routers do not contain query or hashing logic.
 
-Redis is an optimization. If it is down, list requests read PostgreSQL and the health check reports `degraded`. The API keeps serving traffic as long as PostgreSQL is up.
+Redis is an optimization. If it is down, list requests read PostgreSQL and the health check reports `degraded`. The API keeps serving traffic as long as PostgreSQL is up. After a Redis connection failure the API skips Redis for 30 seconds, then tries it again, so it recovers without a restart. The request that first hits the failure still waits for it. With the Redis container stopped in Docker Desktop, that wait was about 8 seconds, spent on the DNS lookup.
 
 ## Features
 
@@ -73,7 +73,7 @@ Interactive docs are at `/docs` after the API starts.
 | Parameter | Default | Notes |
 | --- | --- | --- |
 | `status` | all | `pending`, `in_progress`, or `completed` |
-| `page` | `1` | Must be 1 or greater |
+| `page` | `1` | 1 to 1,000,000 |
 | `page_size` | `20` | 1 to 100 |
 | `sort_by` | `created_at` | `created_at`, `updated_at`, `title`, `due_date`, `priority` |
 | `order` | `desc` | `asc` or `desc` |
@@ -89,7 +89,7 @@ Priority sort uses low, medium, then high. It is not alphabetical.
 | 409 | Email is already registered |
 | 422 | Request body or query failed validation |
 | 429 | Rate limit exceeded |
-| 503 | Database is down |
+| 503 | Database is down (any route that uses it) |
 
 A task owned by someone else returns 404, so the API does not reveal that the id exists.
 
@@ -103,7 +103,7 @@ cp .env.example .env
 
 | Variable | Purpose |
 | --- | --- |
-| `ENVIRONMENT` | `development`, `test`, or `production` |
+| `ENVIRONMENT` | `development`, `test`, or `production`. Any other value stops the API from starting. |
 | `DATABASE_URL` | SQLAlchemy URL for PostgreSQL |
 | `REDIS_URL` | Redis connection URL |
 | `JWT_SECRET` | HMAC secret for access tokens |
@@ -194,7 +194,7 @@ The dev server does not need CORS. `CORS_ORIGINS` on the API allows `http://loca
 
 Install dependencies and run the suite:
 
-```bash
+```powershell
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
@@ -207,13 +207,13 @@ The default suite uses an in-memory SQLite database and an in-process Redis stan
 
 The default suite does not need the Compose database. To run it against PostgreSQL, publish port `5432` from the `postgres` service, create a separate database, and point the suite at it:
 
-```bash
+```powershell
 docker compose exec postgres psql -U taskflow -d taskflow -c "CREATE DATABASE taskflow_test;"
-set TASKFLOW_TEST_DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow_test
+$env:TASKFLOW_TEST_DATABASE_URL="postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow_test"
 pytest
 ```
 
-Use `export` instead of `set` on macOS or Linux. The tests still replace Redis with the in-process stand-in so cache failures can be simulated. Pointing the tests at the `taskflow` database used by the running API will wipe that data, because each test rebuilds tables.
+On macOS or Linux, use `export TASKFLOW_TEST_DATABASE_URL=...` instead of the `$env:` line. The tests still replace Redis with the in-process stand-in so cache failures can be simulated. Pointing the tests at the `taskflow` database used by the running API will wipe that data, because each test rebuilds tables.
 
 ## Example requests
 
@@ -263,13 +263,13 @@ curl -s http://localhost:8000/api/v1/auth/me \
   -H "Authorization: Bearer TOKEN"
 ```
 
-Passwords must be 8 to 72 characters and include a letter and a number. The 72-character cap matches bcrypt's input limit.
+Passwords must be at least 8 characters, at most 72 bytes in UTF-8, and include a letter and a number. The cap is bcrypt's input limit. Accented letters and emoji use more than one byte each.
 
 ## Design decisions
 
 - One process and one database. Routers, services, and models are separate modules, not separate deployable services.
 - Access tokens are stateless JWTs signed with HS256. There is no refresh token or server-side session store.
-- Login failures use the same message for an unknown email and a wrong password.
+- Login failures use the same message for an unknown email and a wrong password, and both run one bcrypt check so the response time does not reveal which it was. Registration still returns 409 for an email that is already registered.
 - Another user's task id looks the same as a missing task.
 - Only task-list responses are cached. The cache key includes the user, filter, page, and sort. Writes delete that user's list keys. A single task read always hits PostgreSQL.
 - Cache reads, writes, and invalidation catch Redis errors and continue. A failed invalidation can leave a stale list until the TTL expires. The update response itself still returns the new row.
