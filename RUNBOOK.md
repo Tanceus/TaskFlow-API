@@ -23,7 +23,7 @@ This folder is not a git repository yet. After it is cloned or copied, the proje
 cd "d:\5th FAANG\TaskFlow API"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cd frontend
 copy .env.example .env
 npm install
@@ -98,7 +98,7 @@ From the project root, with the virtual environment active:
 
 All three were run. The full suite passed. Tests use in-memory SQLite and do not need Docker.
 
-There is no frontend test script and no coverage tool in `requirements.txt` or `frontend/package.json`. Do not run `pytest --cov` or `npm test`; those commands are not set up.
+There is no frontend test script and no coverage tool in `requirements-dev.txt` or `frontend/package.json`. Do not run `pytest --cov` or `npm test`; those commands are not set up.
 
 ## 6. Development commands
 
@@ -217,7 +217,7 @@ Compose does not need a root `.env`. A host-run API reads `.env` via Pydantic se
 **Dependency install problems**
 
 ```powershell
-.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
 cd frontend
 npm install
 ```

@@ -197,7 +197,7 @@ Install dependencies and run the suite:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 pytest
 ```
 
