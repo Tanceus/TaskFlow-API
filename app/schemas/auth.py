@@ -25,6 +25,9 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_strength(cls, value: str) -> str:
+        # bcrypt's limit is 72 bytes. Accented letters and emoji use more than one each.
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("password must be at most 72 bytes")
         has_letter = any(character.isalpha() for character in value)
         has_digit = any(character.isdigit() for character in value)
         if not has_letter or not has_digit:

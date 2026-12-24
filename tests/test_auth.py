@@ -156,3 +156,15 @@ def test_failed_login_always_does_one_password_check(client, monkeypatch, email)
     monkeypatch.setattr(auth_service, "verify_password", spy)
     assert login(client, email, "wrongpass1").status_code == 401
     assert costs == ["04"]
+
+
+def test_register_rejects_a_password_over_72_bytes(client):
+    response = register(client, "ada@example.com", password="é" * 71 + "1")
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["field"] == "password"
+
+
+def test_register_accepts_a_password_of_exactly_72_bytes(client):
+    password = "é" * 35 + "a1"
+    assert register(client, "ada@example.com", password=password).status_code == 201
+    assert login(client, "ada@example.com", password).status_code == 200
