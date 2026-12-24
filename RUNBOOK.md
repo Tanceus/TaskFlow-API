@@ -1,12 +1,12 @@
 # TaskFlow runbook
 
-How to set up, run, test, and explain this project. Commands below were checked on Windows PowerShell from the project root unless a line says otherwise.
+How to set up, run, and test this project. Commands below were checked on Windows PowerShell from the project root unless a line says otherwise.
 
 No cloud accounts or third-party API keys are required.
 
 ## 1. Prerequisites
 
-| Software | Used here | Why |
+| Software | Checked with | Why |
 | --- | --- | --- |
 | Python | 3.13.0 | Backend and tests. The Docker image uses Python 3.12. |
 | Docker Desktop | Docker 29.7.2, Compose v5.3.1 | API, PostgreSQL, and Redis |
@@ -37,7 +37,7 @@ copy .env.example .env
 
 There is no manual database setup. The API creates `users` and `tasks` on startup.
 
-Bash equivalents (`source .venv/bin/activate`, `cp`) were not executed on this machine.
+Bash equivalents (`source .venv/bin/activate`, `cp`) have not been checked.
 
 ## 3. Run locally
 
@@ -48,7 +48,7 @@ $env:API_PORT="8080"
 docker compose up --build
 ```
 
-Leave that terminal open. `API_PORT=8080` is required on this machine because port 8000 is already taken. On a machine where 8000 is free, omit that line. The API inside the container still listens on port 8000.
+Leave that terminal open. The `API_PORT` line publishes the API on 8080. Omit it if port 8000 is free. The API inside the container still listens on port 8000.
 
 In a second terminal:
 
@@ -73,7 +73,7 @@ Run these from the project root.
 
 | Command | What it does | Checked |
 | --- | --- | --- |
-| `docker compose up --build` | Build the API image and start all services in the foreground | This machine fails on host port 8000 because that port is already in use. `$env:API_PORT="8080"; docker compose up --build -d` was verified. |
+| `docker compose up --build` | Build the API image and start all services in the foreground | Verified with `API_PORT=8080` and `-d`. Fails if the chosen host port is already in use. |
 | `docker compose up -d` | Start existing images in the background | Verified with `API_PORT=8080`. |
 | `docker compose down` | Stop and remove containers and the network. Keeps the database volume. | Verified. |
 | `docker compose down -v` | Same as `down`, and deletes the Postgres volume | Verified. The next start creates empty tables. |
@@ -107,13 +107,13 @@ There is no frontend test script and no coverage tool in `requirements-dev.txt` 
 | Backend tests | `.\.venv\Scripts\python -m pytest` | Supported |
 | Frontend dev server | `npm run dev` from `frontend/` | Supported |
 | Frontend production build | `npm run build` from `frontend/` | Supported |
-| Frontend preview of `dist/` | `npm run preview` from `frontend/` | Script exists. Not started during this check. |
+| Frontend preview of `dist/` | `npm run preview` from `frontend/` | Script exists. Not checked. |
 | API logs | `docker compose logs api` | Supported |
 | Follow API logs | `docker compose logs -f api` | Same family as `logs`. Not left running. |
 
 Formatting, linting, and database migrations are not configured. Tables are created with SQLAlchemy `create_all` when the API starts. There is no Alembic command.
 
-Running Uvicorn on the host (`python -m uvicorn app.main:app --reload`) is installed, but it is not the normal path. Compose does not publish PostgreSQL or Redis to the host, so that process cannot reach the Compose database unless you change `DATABASE_URL` and `REDIS_URL` yourself. That host command was not used for the smoke test.
+Running Uvicorn on the host (`python -m uvicorn app.main:app --reload`) is installed, but it is not the normal path. Compose does not publish PostgreSQL or Redis to the host, so that process cannot reach the Compose database unless you change `DATABASE_URL` and `REDIS_URL` yourself. That host command has not been checked.
 
 ## 7. API testing
 
@@ -141,7 +141,7 @@ Copy `access_token` into `TOKEN`, then:
 
 ```powershell
 curl.exe -s http://127.0.0.1:8080/api/v1/auth/me -H "Authorization: Bearer TOKEN"
-curl.exe -s -X POST http://127.0.0.1:8080/api/v1/tasks -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d "{\"title\":\"Interview demo\"}"
+curl.exe -s -X POST http://127.0.0.1:8080/api/v1/tasks -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d "{\"title\":\"Example task\"}"
 curl.exe -s http://127.0.0.1:8080/api/v1/tasks -H "Authorization: Bearer TOKEN"
 ```
 
@@ -199,7 +199,7 @@ netstat -ano | findstr ":5173"
 curl.exe -s http://127.0.0.1:5173/health
 ```
 
-On this machine, `127.0.0.1:5173` belonged to a different app. Vite still started on `[::1]:5173`. `http://localhost:5173` can hit either one. If the page is not TaskFlow, stop the other process or start Vite on another port with `npm run dev -- --port 5174`, and add that origin to `CORS_ORIGINS` only if the browser calls the API host directly.
+Another app can hold `127.0.0.1:5173` while Vite starts on `[::1]:5173`. `http://localhost:5173` can then reach either one. If the page is not TaskFlow, stop the other process or start Vite on another port with `npm run dev -- --port 5174`, and add that origin to `CORS_ORIGINS` only if the browser calls the API host directly.
 
 **Frontend cannot reach the API**
 
@@ -261,14 +261,5 @@ Deployment is not currently configured.
 | `.env.example` | Host API settings. No real secrets |
 | `frontend/.env.example` | Proxy target for Vite |
 | `docs/screenshots/` | Login and dashboard pictures used by the README |
+| `LICENSE` | MIT license |
 | `RUNBOOK.md` | This file |
-
-## 12. 5-Minute Interview Demo
-
-1. From the project root, start the stack: `$env:API_PORT="8080"; docker compose up --build -d` (drop `API_PORT` if port 8000 is free).
-2. From `frontend/`, run `npm run dev` and open http://localhost:5173.
-3. Register, create a task, edit it, mark it complete, and delete it. Show the dashboard counts.
-4. Open http://localhost:8080/docs and show `/health` and the task routes.
-5. Open the architecture diagram in `README.md`: browser, FastAPI, service layer, PostgreSQL, Redis.
-6. In another terminal run `.\.venv\Scripts\python -m pytest` and point at `tests/`.
-7. Explain one decision: task lists are cached in Redis with a TTL and cleared when a task changes. If Redis is down, the API still reads PostgreSQL and `/health` reports Redis as down instead of taking the whole service offline.

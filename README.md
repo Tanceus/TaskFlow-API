@@ -1,56 +1,41 @@
 # TaskFlow API
 
-TaskFlow is a small task-management product: a React client in front of a FastAPI service, PostgreSQL for durable data, and Redis for short-lived task-list caching.
+People need a private place to track what they have to do, and that list has to stay correct when parts of the system fail. TaskFlow is a small task manager built around that problem. Each user signs in and sees only their own tasks, and the API keeps working when its cache is down.
 
-Day-to-day commands, troubleshooting, and a 5-minute interview demo are in [RUNBOOK.md](RUNBOOK.md).
+It has a React client, a FastAPI service, PostgreSQL for durable data, and Redis for caching and rate limits.
+
+- Register, log in, and manage tasks with a status, priority and due date
+- Filter by status, sort, and page through the list
+- JWT access tokens, bcrypt password hashes, and per-IP rate limits
+
+## Screenshots
+
+The dashboard for a new account:
+
+![Dashboard showing zero tasks for a new account](docs/screenshots/dashboard.png)
+
+The sign-in screen after a failed login:
+
+![Sign-in form with an invalid email or password message](docs/screenshots/login.png)
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    Browser[React and Vite] --> API[FastAPI]
-    subgraph API
+    Browser[React and Vite] --> API
+    subgraph API[FastAPI]
         Routers[Routers]
         Deps[Auth, validation, rate limit]
         Services[Service layer]
         Routers --> Deps --> Services
     end
-    Services --> DB[(PostgreSQL users and tasks)]
-    Services --> Cache[(Redis task-list cache)]
+    Services --> DB[(PostgreSQL: users and tasks)]
+    Services --> Cache[(Redis: task-list cache and rate-limit counters)]
 ```
 
 A request enters a router, passes shared dependencies, and then calls a service. Services own the database transaction and the cache. Routers do not contain query or hashing logic.
 
-Redis is an optimization. If it is down, list requests read PostgreSQL and the health check reports `degraded`. The API keeps serving traffic as long as PostgreSQL is up. After a Redis connection failure the API skips Redis for 30 seconds, then tries it again, so it recovers without a restart. The request that first hits the failure still waits for it. With the Redis container stopped in Docker Desktop, that wait was about 8 seconds, spent on the DNS lookup.
-
-## Features
-
-- Register, login, and a current-user endpoint
-- Passwords hashed with bcrypt; responses never include the hash
-- JWT access tokens on protected routes
-- Create, read, update, delete, and complete tasks
-- Filter by status, paginate, and sort
-- Task lists cached in Redis with a TTL and invalidated on writes
-- Central error responses and a `/health` check
-- Per-IP rate limits, with a stricter limit on register and login
-- In-memory rate-limit fallback when Redis is unavailable
-
-## Tech stack
-
-- React and Vite
-- Plain CSS
-- Python 3
-- FastAPI
-- PostgreSQL
-- Redis
-- SQLAlchemy
-- Pydantic
-- Pytest
-- Docker and Docker Compose
-- JWT authentication
-- REST
-
-## API
+### Endpoints
 
 | Method | Path | Auth | Success | Purpose |
 | --- | --- | --- | --- | --- |
@@ -66,63 +51,30 @@ Redis is an optimization. If it is down, list requests read PostgreSQL and the h
 | `DELETE` | `/api/v1/tasks/{task_id}` | Bearer | 204 | Delete a task |
 | `POST` | `/api/v1/tasks/{task_id}/complete` | Bearer | 200 | Mark a task completed |
 
-Interactive docs are at `/docs` after the API starts.
-
-### List query parameters
+`GET /api/v1/tasks` accepts these query parameters:
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
 | `status` | all | `pending`, `in_progress`, or `completed` |
 | `page` | `1` | 1 to 1,000,000 |
 | `page_size` | `20` | 1 to 100 |
-| `sort_by` | `created_at` | `created_at`, `updated_at`, `title`, `due_date`, `priority` |
+| `sort_by` | `created_at` | `created_at`, `updated_at`, `title`, `due_date`, `priority` (low, medium, high) |
 | `order` | `desc` | `asc` or `desc` |
 
-Priority sort uses low, medium, then high. It is not alphabetical.
-
-### Common status codes
-
-| Code | When |
+| Error | When |
 | --- | --- |
 | 401 | Missing, invalid, or expired token, or bad login |
 | 404 | Task does not exist for the current user |
 | 409 | Email is already registered |
-| 422 | Request body or query failed validation |
+| 422 | Request path, query, or body failed validation |
 | 429 | Rate limit exceeded |
 | 503 | Database is down (any route that uses it) |
 
-A task owned by someone else returns 404, so the API does not reveal that the id exists.
+## Run
 
-## Environment
+You need Docker, and Node.js 20 or newer for the UI. [RUNBOOK.md](RUNBOOK.md) covers setup, daily commands and troubleshooting in more detail.
 
-Copy the example file and change the secret before any shared or production use:
-
-```bash
-cp .env.example .env
-```
-
-| Variable | Purpose |
-| --- | --- |
-| `ENVIRONMENT` | `development`, `test`, or `production`. Any other value stops the API from starting. |
-| `DATABASE_URL` | SQLAlchemy URL for PostgreSQL |
-| `REDIS_URL` | Redis connection URL |
-| `JWT_SECRET` | HMAC secret for access tokens |
-| `JWT_ALGORITHM` | Must be `HS256` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime |
-| `CACHE_TTL_SECONDS` | Task-list cache lifetime |
-| `RATE_LIMIT_ENABLED` | Turn rate limiting on or off |
-| `RATE_LIMIT_REQUESTS` | API requests allowed per window per IP |
-| `RATE_LIMIT_WINDOW_SECONDS` | API rate-limit window |
-| `AUTH_RATE_LIMIT_REQUESTS` | Login and register requests per window per IP |
-| `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Auth rate-limit window |
-| `CORS_ORIGINS` | Browser origins allowed to call the API directly |
-| `API_PORT` | Host port for the API container. Default `8000`. Used by Compose, not by the app process. |
-
-`ENVIRONMENT=production` refuses to start when `JWT_SECRET` is missing, shorter than 32 characters, or one of the placeholder values in `.env.example` and Compose.
-
-Docker Compose does not need a `.env` file. It injects local development values, including a non-production database password and JWT secret. Replace those before exposing the stack.
-
-## Docker
+### API
 
 From the project directory:
 
@@ -130,48 +82,25 @@ From the project directory:
 docker compose up --build
 ```
 
-That starts three services:
+This starts the API, PostgreSQL 16 and Redis 7, and creates the tables. Interactive docs are at http://localhost:8000/docs. PostgreSQL and Redis are not published to the host.
 
-| Service | Image / build | Published port |
-| --- | --- | --- |
-| `api` | Local Dockerfile | `8000` |
-| `postgres` | `postgres:16-alpine` | internal only |
-| `redis` | `redis:7-alpine` | internal only |
+If port 8000 is in use, pick another one. In PowerShell:
 
-PostgreSQL and Redis stay on the Compose network so the stack can start when those ports are already taken on the host. The API reaches them at `postgres:5432` and `redis:6379`.
+```powershell
+$env:API_PORT="8080"; docker compose up --build
+```
 
-The API waits until PostgreSQL and Redis health checks pass, then creates the `users` and `tasks` tables on startup. Open `http://localhost:8000/docs`.
-
-If port 8000 is already in use, pick another host port:
+In bash:
 
 ```bash
-# PowerShell
-$env:API_PORT="8080"; docker compose up --build
-
-# bash
 API_PORT=8080 docker compose up --build
 ```
 
-Stop the stack with `Ctrl+C`, then `docker compose down`. Add `-v` to delete the Postgres volume.
+Stop with `Ctrl+C`, then `docker compose down`. Adding `-v` also deletes the database volume.
 
-## Frontend
+### UI
 
-The UI lives in `frontend/`. It is a Vite app with React and plain CSS. During development it proxies `/api` and `/health` to the FastAPI process, so the browser calls the real API and stores the JWT in `localStorage`.
-
-Screens:
-
-| Route | Screen |
-| --- | --- |
-| `/login` | Sign in |
-| `/register` | Create an account |
-| `/` | Dashboard with totals and recent tasks |
-| `/tasks` | Filterable, paged task list |
-| `/tasks/new` | Create a task |
-| `/tasks/:id/edit` | Edit a task |
-| `/tasks/:id/complete` | Confirm completion |
-| `/tasks/:id/delete` | Confirm deletion |
-
-Start the API first, then the UI. `frontend/.env.example` proxies to `http://127.0.0.1:8000`. If you set `API_PORT` to something else, put that same host port in `VITE_PROXY_TARGET`.
+With the API running, in a second terminal (use `cp` instead of `copy` on macOS or Linux):
 
 ```powershell
 cd frontend
@@ -180,19 +109,61 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. If the API is published on another host port, set `VITE_PROXY_TARGET` in `frontend/.env` to match. For example, `API_PORT=8080` needs `VITE_PROXY_TARGET=http://127.0.0.1:8080`.
+Open http://localhost:5173. The dev server proxies `/api` and `/health` to `VITE_PROXY_TARGET`, which defaults to `http://127.0.0.1:8000`. If you changed `API_PORT`, set the same port in `frontend/.env`.
 
-![Sign in](docs/screenshots/login.png)
+`npm run build` writes a static bundle to `frontend/dist`.
 
-![Dashboard](docs/screenshots/dashboard.png)
+### Example requests
 
-`npm run build` writes a static bundle to `frontend/dist`. That folder is gitignored.
+These use bash quoting:
 
-The dev server does not need CORS. `CORS_ORIGINS` on the API allows `http://localhost:5173` when the browser calls the API origin directly.
+```bash
+curl -s -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","password":"password123","full_name":"Ada Lovelace"}'
 
-## Testing
+curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","password":"password123"}'
+```
 
-Install dependencies and run the suite:
+Replace `TOKEN` with the `access_token` from login:
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/tasks \
+  -H "Authorization: Bearer TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Write the README","priority":"high"}'
+
+curl -s "http://localhost:8000/api/v1/tasks?status=pending&page_size=10" \
+  -H "Authorization: Bearer TOKEN"
+```
+
+Passwords must be at least 8 characters, at most 72 bytes in UTF-8, and include a letter and a number.
+
+### Configuration
+
+Compose sets its own local development values and does not read these from a `.env` file. When you run the API outside Docker, it reads them from the environment or from `.env`. Start from [.env.example](.env.example).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ENVIRONMENT` | `development` | `development`, `test`, or `production`. Any other value stops the API from starting. |
+| `DATABASE_URL` | local PostgreSQL | SQLAlchemy URL |
+| `REDIS_URL` | local Redis | Redis URL |
+| `JWT_SECRET` | placeholder | HMAC secret for access tokens |
+| `JWT_ALGORITHM` | `HS256` | No other value is accepted |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access token lifetime |
+| `CACHE_TTL_SECONDS` | `60` | Task-list cache lifetime |
+| `RATE_LIMIT_ENABLED` | `true` | Turn rate limiting on or off |
+| `RATE_LIMIT_REQUESTS` | `100` | API requests per window per IP |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | API window |
+| `AUTH_RATE_LIMIT_REQUESTS` | `10` | Login and register requests per window per IP, combined |
+| `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `60` | Login and register window |
+| `CORS_ORIGINS` | `localhost:5173` and `127.0.0.1:5173` | Browser origins allowed to call the API directly |
+
+With `ENVIRONMENT=production`, the API refuses to start if `JWT_SECRET` is missing, shorter than 32 characters, or a known placeholder. It does not check the database password, so replace the `taskflow` default yourself.
+
+## Tests
 
 ```powershell
 python -m venv .venv
@@ -203,101 +174,52 @@ pytest
 
 On macOS or Linux, activate with `source .venv/bin/activate`.
 
-The default suite uses an in-memory SQLite database and an in-process Redis stand-in, so it does not need Docker. Models stay on portable SQLAlchemy types so the same schema runs on PostgreSQL in Compose.
-
-The default suite does not need the Compose database. To run it against PostgreSQL, publish port `5432` from the `postgres` service, create a separate database, and point the suite at it:
+The suite uses in-memory SQLite and an in-process Redis stand-in, so it does not need Docker. To run it against PostgreSQL, start a throwaway database. The tests drop and recreate every table, so never point them at a database you want to keep.
 
 ```powershell
-docker compose exec postgres psql -U taskflow -d taskflow -c "CREATE DATABASE taskflow_test;"
-$env:TASKFLOW_TEST_DATABASE_URL="postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow_test"
+docker run -d --rm --name taskflow-test-db -e POSTGRES_USER=taskflow -e POSTGRES_PASSWORD=taskflow -e POSTGRES_DB=taskflow_test -p 127.0.0.1:55432:5432 postgres:16-alpine
+$env:TASKFLOW_TEST_DATABASE_URL="postgresql+psycopg2://taskflow:taskflow@127.0.0.1:55432/taskflow_test"
 pytest
+docker stop taskflow-test-db
 ```
 
-On macOS or Linux, use `export TASKFLOW_TEST_DATABASE_URL=...` instead of the `$env:` line. The tests still replace Redis with the in-process stand-in so cache failures can be simulated. Pointing the tests at the `taskflow` database used by the running API will wipe that data, because each test rebuilds tables.
+On macOS or Linux, use `export TASKFLOW_TEST_DATABASE_URL=...` instead of the `$env:` line.
 
-## Example requests
+Last checked on 24 December 2026: 133 tests passed on SQLite. On PostgreSQL 16, 131 passed; the two checks in `tests/test_docs.py` were left out because they do not use a database.
 
-Register:
+## Trade-offs
 
-```bash
-curl -s -X POST http://localhost:8000/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d "{\"email\":\"ada@example.com\",\"password\":\"password123\",\"full_name\":\"Ada Lovelace\"}"
-```
+- **Redis is optional while the API runs.** Cache and rate-limit calls catch Redis errors and continue, and `/health` reports `degraded` with a 200. After a connection failure the API skips Redis for 30 seconds, then lets one call try again, so it recovers without a restart. The cost is that the request that finds the failure still waits for it.
+- **Only task lists are cached.** The key includes the user, filter, page and sort, and each write deletes that user's keys. This keeps invalidation simple, but one edit clears every cached page for that user. Reading a single task always queries the database.
+- **Rate limits fall back to memory.** If Redis fails, each process counts on its own. Login brute force is still slowed, but the count restarts and is not shared.
+- **Access tokens are stateless JWTs.** No session store is needed, but a token cannot be revoked before it expires.
+- **Failed logins look the same.** An unknown email and a wrong password return the same message and both run one bcrypt check, so an unknown email costs as much CPU as a real one.
+- **Another user's task returns 404, not 403.** The API does not reveal that the id exists.
+- **Tables are created at startup.** `create_all` keeps setup to one command, but it does not alter existing tables.
+- **Tests use SQLite by default.** They are quick to run, but PostgreSQL behavior needs the separate run above.
 
-Login:
+Outage behavior measured on the Compose stack:
 
-```bash
-curl -s -X POST http://localhost:8000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d "{\"email\":\"ada@example.com\",\"password\":\"password123\"}"
-```
+| Situation | Result |
+| --- | --- |
+| Redis stopped | The first task list took 8.3s. The next two took under 0.1s. |
+| Redis started again | `/health` returned to `ok` without an API restart. |
+| PostgreSQL stopped | Task list and login returned 503 after 8 to 9 seconds. |
 
-Create a task. Replace `TOKEN` with `access_token` from login:
-
-```bash
-curl -s -X POST http://localhost:8000/api/v1/tasks \
-  -H "Authorization: Bearer TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"title\":\"Write the README\",\"priority\":\"high\"}"
-```
-
-List open tasks, newest first, 10 per page:
-
-```bash
-curl -s "http://localhost:8000/api/v1/tasks?status=pending&page=1&page_size=10&sort_by=created_at&order=desc" \
-  -H "Authorization: Bearer TOKEN"
-```
-
-Complete task 1:
-
-```bash
-curl -s -X POST http://localhost:8000/api/v1/tasks/1/complete \
-  -H "Authorization: Bearer TOKEN"
-```
-
-Current user:
-
-```bash
-curl -s http://localhost:8000/api/v1/auth/me \
-  -H "Authorization: Bearer TOKEN"
-```
-
-Passwords must be at least 8 characters, at most 72 bytes in UTF-8, and include a letter and a number. The cap is bcrypt's input limit. Accented letters and emoji use more than one byte each.
-
-## Design decisions
-
-- One process and one database. Routers, services, and models are separate modules, not separate deployable services.
-- Access tokens are stateless JWTs signed with HS256. There is no refresh token or server-side session store.
-- Login failures use the same message for an unknown email and a wrong password, and both run one bcrypt check so the response time does not reveal which it was. Registration still returns 409 for an email that is already registered.
-- Another user's task id looks the same as a missing task.
-- Only task-list responses are cached. The cache key includes the user, filter, page, and sort. Writes delete that user's list keys. A single task read always hits PostgreSQL.
-- Cache reads, writes, and invalidation catch Redis errors and continue. A failed invalidation can leave a stale list until the TTL expires. The update response itself still returns the new row.
-- Rate limits use Redis counters. If Redis errors, the process keeps an in-memory window so login brute force is still slowed down on that instance.
-- `/health` is excluded from the rate limit so probes are not blocked. It returns 200 when PostgreSQL is up, even if Redis is down.
-- Tables are created with `create_all` at startup. There is no migration tool in this project.
-- Test password hashes use a lower bcrypt cost. Development and production use cost 12.
-- The Compose JWT secret and database password are local defaults. Production startup rejects those placeholder secrets.
+These are single runs on one Windows machine, not benchmarks. For Redis, the wait was Docker Desktop's DNS lookup for the stopped container.
 
 ## Limitations
 
-- No refresh tokens, logout, or token revocation. A leaked access token works until it expires.
-- No email verification, password reset, or account deletion endpoint.
-- No roles, shared tasks, or teams. Every task belongs to one user.
-- Rate limits are per client IP, not per user. The in-memory fallback is not shared across processes.
-- Cache invalidation is not atomic with the database commit. A reader can repopulate a stale list in that gap, and a Redis failure during invalidation keeps the old list until the TTL.
-- Tests default to SQLite. PostgreSQL-specific behavior is checked by running the suite with `TASKFLOW_TEST_DATABASE_URL`.
-- Schema changes are not versioned. `create_all` does not alter existing tables.
+- There is no deployment configuration, CI, linter, coverage report, or frontend test suite.
+- There are no refresh tokens and no server-side logout. Logging out only removes the token from the browser, and a leaked token works until it expires.
+- The UI keeps the token in `localStorage`, where any script running on the page can read it.
+- Registration returns 409 for an email that already has an account, so it reveals which emails are registered.
+- There is no email verification, password reset, or account deletion.
+- There are no roles, shared tasks, or teams. Every task belongs to one user.
+- Rate limits use the address of the direct connection. Behind a proxy, including the Vite dev server, all users share one limit.
+- A cached list can be stale until its TTL if Redis fails during a write, or if a read refills the cache between the commit and the invalidation.
+- Schema changes are not versioned. There is no migration tool.
 
-## Deployment
+## License
 
-Deployment is not currently configured. There is no cloud target, CI pipeline, or production Compose override in this repository. Run it locally with Docker Compose and the Vite dev server. See [RUNBOOK.md](RUNBOOK.md).
-
-## Future improvements
-
-- Alembic migrations
-- Refresh tokens with rotation and revocation
-- Per-user rate limits and a shared fallback
-- Task assignment, projects, and due-date reminders
-- Request logging and metrics without storing secrets
-- A CI job that runs the suite against PostgreSQL and Redis
+[MIT](LICENSE)
