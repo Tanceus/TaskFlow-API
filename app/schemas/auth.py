@@ -2,11 +2,15 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.schemas.validators import reject_nul
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
     full_name: str = Field(min_length=1, max_length=100)
+
+    _no_nul = field_validator("full_name", "password")(reject_nul)
 
     @field_validator("email", mode="before")
     @classmethod

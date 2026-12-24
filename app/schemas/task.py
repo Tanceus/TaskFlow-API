@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.enums import TaskPriority, TaskStatus
+from app.schemas.validators import reject_nul
 
 
 def _strip_text(value: object) -> object:
@@ -17,6 +18,8 @@ class TaskCreate(BaseModel):
     status: TaskStatus = TaskStatus.pending
     priority: TaskPriority = TaskPriority.medium
     due_date: datetime | None = None
+
+    _no_nul = field_validator("title", "description")(reject_nul)
 
     @field_validator("title", mode="before")
     @classmethod
@@ -40,6 +43,8 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
     due_date: datetime | None = None
+
+    _no_nul = field_validator("title", "description")(reject_nul)
 
     @field_validator("title", mode="before")
     @classmethod

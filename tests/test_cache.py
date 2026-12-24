@@ -147,3 +147,15 @@ def test_different_page_sizes_do_not_share_a_cache_entry(client):
     second = client.get("/api/v1/tasks?page_size=2&sort_by=created_at&order=asc", headers=headers)
     assert len(first.json()["items"]) == 1
     assert len(second.json()["items"]) == 2
+
+
+def test_cache_entry_with_the_wrong_shape_is_ignored(client):
+    token = register_and_login(client)
+    create_task(client, token, title="Real")
+    client.get("/api/v1/tasks", headers=auth_header(token))
+    store = client.app.state.fake_redis.store
+    key = next(key for key in store if key.startswith("taskflow:tasks:"))
+    store[key] = '{"items": 1}'
+    response = client.get("/api/v1/tasks", headers=auth_header(token))
+    assert response.status_code == 200
+    assert response.json()["items"][0]["title"] == "Real"

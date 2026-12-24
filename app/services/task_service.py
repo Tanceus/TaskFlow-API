@@ -1,3 +1,6 @@
+import logging
+
+from pydantic import ValidationError
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
@@ -7,6 +10,8 @@ from app.models.task import Task
 from app.schemas.task import TaskCreate, TaskListResponse, TaskRead, TaskUpdate
 from app.services.cache import CacheService, task_list_cache_key
 from app.utils.time import utcnow
+
+logger = logging.getLogger(__name__)
 
 
 def create_task(db: Session, cache: CacheService, owner_id: int, data: TaskCreate) -> Task:
@@ -51,7 +56,10 @@ def list_tasks(
     key = task_list_cache_key(owner_id, status_value, page, page_size, sort_by, order)
     cached = cache.get_json(key)
     if cached is not None:
-        return TaskListResponse.model_validate(cached)
+        try:
+            return TaskListResponse.model_validate(cached)
+        except ValidationError:
+            logger.warning("Ignoring cache entry with an unexpected shape for %s", key)
 
     filters = [Task.owner_id == owner_id]
     if status is not None:

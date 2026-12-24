@@ -92,3 +92,36 @@ def test_update_can_clear_optional_fields(client, field):
     response = client.patch(f"/api/v1/tasks/{created['id']}", json={field: None}, headers=auth_header(token))
     assert response.status_code == 200
     assert response.json()[field] is None
+
+
+def test_huge_page_number_is_rejected(client):
+    token = register_and_login(client)
+    response = client.get(f"/api/v1/tasks?page={10**19}", headers=auth_header(token))
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"), [("get", ""), ("patch", ""), ("delete", ""), ("post", "/complete")]
+)
+def test_huge_task_id_is_rejected(client, method, suffix):
+    token = register_and_login(client)
+    body = {"json": {"title": "x"}} if method == "patch" else {}
+    response = client.request(method, f"/api/v1/tasks/{2**63}{suffix}", headers=auth_header(token), **body)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("field", ["title", "description"])
+def test_nul_characters_in_a_task_are_rejected(client, field):
+    token = register_and_login(client)
+    created = create_task(client, token).json()
+    bad = {field: "a\x00b"}
+    patched = client.patch(f"/api/v1/tasks/{created['id']}", json=bad, headers=auth_header(token))
+    assert create_task(client, token, **bad).status_code == 422
+    assert patched.status_code == 422
+
+
+@pytest.mark.parametrize("field", ["full_name", "password"])
+def test_nul_characters_in_registration_are_rejected(client, field):
+    body = {"email": "ada@example.com", "password": "password123", "full_name": "Ada"}
+    body[field] = "abc\x00def123"
+    assert client.post("/api/v1/auth/register", json=body).status_code == 422
