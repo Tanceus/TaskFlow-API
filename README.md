@@ -187,6 +187,8 @@ On macOS or Linux, use `export TASKFLOW_TEST_DATABASE_URL=...` instead of the `$
 
 Last checked on 24 December 2026: 133 tests passed on SQLite. On PostgreSQL 16, 131 passed; the two checks in `tests/test_docs.py` were left out because they do not use a database.
 
+GitHub Actions runs the SQLite suite, the frontend build, and the Docker Compose build on every push and pull request. It does not run the PostgreSQL suite.
+
 ## Trade-offs
 
 - **Redis is optional while the API runs.** Cache and rate-limit calls catch Redis errors and continue, and `/health` reports `degraded` with a 200. After a connection failure the API skips Redis for 30 seconds, then lets one call try again, so it recovers without a restart. The cost is that the request that finds the failure still waits for it.
@@ -210,7 +212,7 @@ These are single runs on one Windows machine, not benchmarks. For Redis, the wai
 
 ## Limitations
 
-- There is no deployment configuration, CI, linter, coverage report, or frontend test suite.
+- There is no deployment configuration, linter, coverage report, or frontend test suite. For the frontend, CI only checks that it builds.
 - There are no refresh tokens and no server-side logout. Logging out only removes the token from the browser, and a leaked token works until it expires.
 - The UI keeps the token in `localStorage`, where any script running on the page can read it.
 - Registration returns 409 for an email that already has an account, so it reveals which emails are registered.
