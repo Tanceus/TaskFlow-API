@@ -56,6 +56,14 @@ class TaskUpdate(BaseModel):
             return stripped or None
         return value
 
+    @field_validator("title", "status", "priority")
+    @classmethod
+    def reject_null(cls, value: object) -> object:
+        # Leaving a field out keeps its value. Defaults skip this check, so only an explicit null fails.
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
     @model_validator(mode="after")
     def require_a_change(self) -> "TaskUpdate":
         if not self.model_fields_set:

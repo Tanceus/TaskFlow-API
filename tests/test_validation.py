@@ -74,3 +74,21 @@ def test_task_id_must_be_an_integer(client):
 def test_unknown_route_returns_404(client):
     response = client.get("/api/v1/does-not-exist")
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("field", ["title", "status", "priority"])
+def test_update_rejects_null_for_required_fields(client, field):
+    token = register_and_login(client)
+    created = create_task(client, token, title="Keep").json()
+    response = client.patch(f"/api/v1/tasks/{created['id']}", json={field: None}, headers=auth_header(token))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["field"] == field
+
+
+@pytest.mark.parametrize("field", ["description", "due_date"])
+def test_update_can_clear_optional_fields(client, field):
+    token = register_and_login(client)
+    created = create_task(client, token, description="Old", due_date="2026-12-01T15:00:00Z").json()
+    response = client.patch(f"/api/v1/tasks/{created['id']}", json={field: None}, headers=auth_header(token))
+    assert response.status_code == 200
+    assert response.json()[field] is None
