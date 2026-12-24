@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import bcrypt
 import jwt
@@ -12,6 +13,12 @@ def hash_password(password: str) -> str:
     rounds = 4 if get_settings().environment == "test" else 12
     hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=rounds))
     return hashed.decode("utf-8")
+
+
+@lru_cache
+def dummy_password_hash() -> str:
+    """A hash with the normal cost, checked when a login email does not exist."""
+    return hash_password("not-a-real-password")
 
 
 def verify_password(password: str, hashed_password: str) -> bool:

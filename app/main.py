@@ -13,6 +13,7 @@ from app.exceptions import AppError
 from app.routers import auth, health, tasks
 from app.services.cache import CacheService, connect_redis
 from app.services.rate_limiter import RateLimiter
+from app.utils.security import dummy_password_hash
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
             format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
         )
         assert_runtime_safety(settings)
+        dummy_password_hash()  # Compute once here so the first failed login is not slower.
         engine = make_engine(settings.database_url)
         wait_for_database(engine)
         Base.metadata.create_all(bind=engine)

@@ -6,7 +6,8 @@ from sqlalchemy import delete
 
 from app.config import get_settings
 from app.models.user import User
-from app.utils.security import create_access_token
+from app.services import auth_service
+from app.utils.security import create_access_token, verify_password
 from tests.helpers import auth_header, login, register, register_and_login
 
 
@@ -141,3 +142,17 @@ def test_me_rejects_token_for_removed_user(client):
     session.close()
     response = client.get("/api/v1/auth/me", headers=auth_header(token))
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize("email", ["ada@example.com", "missing@example.com"])
+def test_failed_login_always_does_one_password_check(client, monkeypatch, email):
+    register(client, "ada@example.com")
+    costs = []
+
+    def spy(password, hashed_password):
+        costs.append(hashed_password.split("$")[2])
+        return verify_password(password, hashed_password)
+
+    monkeypatch.setattr(auth_service, "verify_password", spy)
+    assert login(client, email, "wrongpass1").status_code == 401
+    assert costs == ["04"]
