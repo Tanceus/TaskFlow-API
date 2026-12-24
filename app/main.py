@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from app.config import assert_runtime_safety, get_settings
 from app.database import Base, make_engine, make_session_factory, wait_for_database
@@ -50,6 +51,8 @@ def create_app() -> FastAPI:
     )
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
+    app.add_exception_handler(OperationalError, _database_error_handler)
+    app.add_exception_handler(PoolTimeoutError, _database_error_handler)
     app.add_exception_handler(Exception, _unhandled_error_handler)
     origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
     if origins:
@@ -68,6 +71,12 @@ def create_app() -> FastAPI:
 
 def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+
+
+def _database_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Log only the type. The full message can include the SQL and its values.
+    logger.error("Database is unavailable (%s)", exc.__class__.__name__)
+    return JSONResponse(status_code=503, content={"detail": "Database is unavailable"})
 
 
 def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
