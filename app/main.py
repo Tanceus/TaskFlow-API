@@ -32,7 +32,7 @@ def create_app() -> FastAPI:
         Base.metadata.create_all(bind=engine)
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
-        redis_client = None if settings.environment.lower() == "test" else connect_redis(settings.redis_url)
+        redis_client = None if settings.environment == "test" else connect_redis(settings.redis_url)
         app.state.redis = redis_client
         app.state.cache = CacheService(redis_client, ttl_seconds=settings.cache_ttl_seconds)
         app.state.rate_limiter = RateLimiter()

@@ -1,6 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_JWT_SECRETS = frozenset(
@@ -21,7 +22,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "TaskFlow API"
-    environment: str = "development"
+    environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow"
     redis_url: str = "redis://localhost:6379/0"
     jwt_secret: str = "change-me-to-a-long-random-string"
@@ -35,12 +36,17 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    @field_validator("environment", mode="before")
+    @classmethod
+    def normalize_environment(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
 
 def assert_runtime_safety(settings: Settings) -> None:
     """Refuse to boot production with a placeholder or short signing secret."""
     if settings.jwt_algorithm != "HS256":
         raise RuntimeError("Only HS256 JWT tokens are supported")
-    if settings.environment.lower() != "production":
+    if settings.environment != "production":
         return
     secret = settings.jwt_secret
     if secret in INSECURE_JWT_SECRETS or len(secret) < 32:

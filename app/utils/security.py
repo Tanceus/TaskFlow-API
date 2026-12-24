@@ -9,7 +9,7 @@ from app.config import get_settings
 def hash_password(password: str) -> str:
     # Tests create many users. A lower cost keeps the suite fast.
     # Development and production keep the library default of 12.
-    rounds = 4 if get_settings().environment.lower() == "test" else 12
+    rounds = 4 if get_settings().environment == "test" else 12
     hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=rounds))
     return hashed.decode("utf-8")
 

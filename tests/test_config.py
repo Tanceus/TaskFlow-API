@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from app.config import Settings, assert_runtime_safety
 
@@ -35,5 +36,18 @@ def test_unsupported_jwt_algorithm_is_rejected():
         jwt_algorithm="none",
         database_url="sqlite://",
     )
+    with pytest.raises(RuntimeError):
+        assert_runtime_safety(settings)
+
+
+@pytest.mark.parametrize("name", ["prod", "staging", "producton", ""])
+def test_unknown_environment_is_rejected(name):
+    with pytest.raises(ValidationError):
+        Settings(environment=name, database_url="sqlite://")
+
+
+@pytest.mark.parametrize("name", ["Production", " production "])
+def test_production_check_ignores_case_and_spaces(name):
+    settings = Settings(environment=name, jwt_secret="change-me", database_url="sqlite://")
     with pytest.raises(RuntimeError):
         assert_runtime_safety(settings)
