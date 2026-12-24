@@ -4,6 +4,8 @@ from typing import Any
 
 import redis
 
+from app.services.redis_guard import RedisGuard
+
 logger = logging.getLogger(__name__)
 
 
@@ -54,20 +56,21 @@ class CacheService:
             )
 
 
-def connect_redis(url: str) -> Any | None:
-    try:
-        client = redis.Redis.from_url(
+def connect_redis(url: str) -> RedisGuard:
+    client = RedisGuard(
+        redis.Redis.from_url(
             url,
             decode_responses=True,
             socket_connect_timeout=2,
             socket_timeout=2,
         )
+    )
+    try:
         client.ping()
         logger.info("Connected to Redis")
-        return client
     except Exception as exc:
-        logger.warning("Redis is unavailable (%s). Continuing without cache.", exc.__class__.__name__)
-        return None
+        logger.warning("Redis is unavailable (%s). Continuing without it for now.", exc.__class__.__name__)
+    return client
 
 
 def task_list_cache_key(
